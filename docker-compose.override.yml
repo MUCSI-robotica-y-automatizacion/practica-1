@@ -1,0 +1,50 @@
+services:
+  desktop:
+    user: root
+    entrypoint:
+      - /bin/bash
+      - -lc
+      - >-
+        mkdir -p /home/laboratorio/ros_workspace/{build,install,log} &&
+        chown -R laboratorio:laboratorio /home/laboratorio/ros_workspace/{build,install,log} &&
+        exec /usr/bin/supervisord
+    volumes: !override
+      - ./ros_workspace/src:/home/laboratorio/ros_workspace/src
+      - ros_workspace_build:/home/laboratorio/ros_workspace/build
+      - ros_workspace_install:/home/laboratorio/ros_workspace/install
+      - ros_workspace_log:/home/laboratorio/ros_workspace/log
+
+  local_laboratorio:
+    user: root
+    entrypoint:
+      - /bin/bash
+      - -lc
+      - >-
+        mkdir -p /home/laboratorio/ros_workspace/{build,install,log} &&
+        chown -R laboratorio:laboratorio /home/laboratorio/ros_workspace/{build,install,log} &&
+        exec /usr/bin/supervisord
+    volumes: !override
+      - ./ros_workspace/src:/home/laboratorio/ros_workspace/src
+      - ros_workspace_build:/home/laboratorio/ros_workspace/build
+      - ros_workspace_install:/home/laboratorio/ros_workspace/install
+      - ros_workspace_log:/home/laboratorio/ros_workspace/log
+
+  local_laboratorio_gpu:
+    user: root
+    entrypoint:
+      - /bin/bash
+      - -lc
+      - >-
+        mkdir -p /home/laboratorio/ros_workspace/{build,install,log} &&
+        chown -R laboratorio:laboratorio /home/laboratorio/ros_workspace/{build,install,log} &&
+        exec /usr/bin/supervisord
+    volumes: !override
+      - ./ros_workspace/src:/home/laboratorio/ros_workspace/src
+      - ros_workspace_build:/home/laboratorio/ros_workspace/build
+      - ros_workspace_install:/home/laboratorio/ros_workspace/install
+      - ros_workspace_log:/home/laboratorio/ros_workspace/log
+
+volumes:
+  ros_workspace_build:
+  ros_workspace_install:
+  ros_workspace_log:
