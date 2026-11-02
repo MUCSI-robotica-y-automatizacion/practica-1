@@ -30,7 +30,8 @@ ros_cmd() {
 
 abrir_navegador() {
     local url="http://localhost:${PUERTO}/vnc.html?autoconnect=true&password=laboratorio&resize=scale"
-    echo "Escritorio: $url"
+    url="${url}&resize=scale&view_clip=false"
+    echo "Escritorio (ajuste automático): $url"
     if command -v open >/dev/null 2>&1; then open "$url" || true
     elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 || true
     fi

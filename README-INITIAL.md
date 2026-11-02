@@ -51,7 +51,7 @@ Los ejemplos usan `lab.sh`; en Windows sustituir por `lab.bat` (`.\lab.bat`).
 
 1. **Instalar Docker** (si no está instalado): `./lab.sh instalar-docker`. En Windows usa `winget` para instalar Docker Desktop (requiere WSL 2; puede pedir reiniciar). En macOS usa Homebrew y, si no lo tienes, indica la descarga manual. En Linux usa el script oficial de Docker y `sudo`. Después hay que abrir Docker Desktop una vez (Windows y macOS) o volver a iniciar sesión (Linux).
 2. **Clonar el repositorio**: `git clone https://github.com/ignacioDeusto/ros2_mucsi.git` y entrar en la carpeta.
-3. **Iniciar el entorno**: `./lab.sh iniciar`. La primera vez construye la imagen (puede tardar varios minutos y, en ARM, bastante más), compila el espacio de trabajo y abre el escritorio en el navegador (`http://localhost:6081`, contraseña `laboratorio`).
+3. **Iniciar el entorno**: `./lab.sh iniciar`. La primera vez construye la imagen (puede tardar varios minutos y, en ARM, bastante más), compila el espacio de trabajo y abre el escritorio en el navegador (`http://localhost:6081`, contraseña `laboratorio`). El enlace se abre con noVNC en modo de escalado automático (`resize=scale`), por lo que el escritorio virtual se adapta a pantallas pequeñas sin depender de la resolución del equipo.
 4. **Lanzar una simulación**: `./lab.sh sim 203` (203, 204, 205 o 206). En el escritorio se abrirá RViz con el robot y MoveIt. Detener con `Ctrl+C`.
 5. **Robot real**: `./lab.sh robot 203` (requiere estar en la red del laboratorio).
 6. **Otros comandos**: `./lab.sh terminal` (terminal dentro del contenedor), `./lab.sh compilar` (recompilar tras modificar paquetes), `./lab.sh parar` (parar el contenedor sin perder su contenido) y `./lab.sh ayuda`.
@@ -66,7 +66,8 @@ En los PCs del laboratorio (Linux con X11) se puede usar el entorno local en lug
 - *Windows: scripts bloqueados*: usa `lab.bat`, que ejecuta PowerShell sin cambiar la política del sistema.
 - *`lab.sh` no es ejecutable*: ejecuta `bash lab.sh iniciar` o `chmod +x lab.sh`.
 - *El equipo o el contenedor se bloquea (código 137 = falta de memoria)*: el contenedor está limitado a 8 GB y 4 CPUs por defecto. Se puede cambiar con las variables `LAB_MEM` y `LAB_CPUS` (por ejemplo `LAB_MEM=6g LAB_CPUS=2 ./lab.sh iniciar`; en PowerShell `$env:LAB_MEM="6g"`). En Windows, limita además WSL 2 creando `%UserProfile%\.wslconfig` con `[wsl2]`, `memory=10GB`, `processors=6` y `swap=4GB`, y ejecuta `wsl --shutdown`. En Docker Desktop (macOS) ajusta Settings > Resources.
-- *Pantalla en blanco en el navegador*: espera unos segundos y recarga; el escritorio tarda en arrancar.
+- *Pantalla en blanco en el navegador*: espera unos segundos y recarga; el escritorio tarda en arrancar. Si no aparece la barra del escritorio o la pantalla queda negra, reconstruye la imagen con `docker compose up -d --build` para aplicar el arranque de KDE con su sesión D-Bus.
+- *El escritorio se ve demasiado grande o cortado*: pulsa `Ctrl+0` para restablecer el zoom del navegador y abre de nuevo `http://localhost:6081/vnc.html?autoconnect=true&resize=scale&view_clip=false`. Comprueba también que el escalado del sistema operativo no sea excesivo.
 
 Las secciones siguientes describen el procedimiento manual equivalente.
 

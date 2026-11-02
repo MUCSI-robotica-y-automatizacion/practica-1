@@ -70,7 +70,8 @@ function Iniciar {
     }
     Write-Host ""
     $url = "http://localhost:$Puerto/vnc.html?autoconnect=true&password=laboratorio&resize=scale"
-    Write-Host "Escritorio: $url"
+    $url = "$url&resize=scale&view_clip=false"
+    Write-Host "Escritorio (ajuste automático): $url"
     Start-Process $url
     Write-Host "Listo. Lanza una simulación con: .\lab.bat sim 203"
 }
