@@ -227,7 +227,7 @@ class ControlRobot(Node):
         return result.reached_goal
 
 
-if __name__ == '__main__':
+def main(args=None):
     rclpy.init()
 
     # Crear el objeto de tipo robot
@@ -269,3 +269,6 @@ if __name__ == '__main__':
     control.ejecutor.shutdown()
     control.destroy_node()
     rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()
