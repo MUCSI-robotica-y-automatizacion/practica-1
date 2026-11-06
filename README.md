@@ -4,20 +4,23 @@ Proyecto de **Robótica y Automatización Inteligente** (MUCSI) para el control 
 
 ## Documentación
 
-- [Enunciado y tareas de la práctica](TASKS.md)
-- [Bitácora de desarrollo](LOGS.md)
-- [Documentación base del entorno Docker/ROS 2](README-INITIAL.md)
+- [Enunciado y tareas de la práctica](docs/TASKS.md)
+- [Bitácora de desarrollo](docs/LOGS.md)
+- [Documentación base del entorno Docker/ROS 2](docs/README-INITIAL.md)
 
 ## Arquitectura del Proyecto
 
 ```text
 ros_workspace/src/
-├── analizador_datos_ur3e/          # Paquete principal de la práctica
-│   └── analizador_datos_ur3e/
-│       ├── ur3e_data_analyzer.py   # Nodo suscriptor de /joint_states y análisis cinemático
-│       └── control_robot.py        # Nodo de planificación y ejecución de trayectorias (MoveIt 2)
-├── launcher_robots_lab_robotica/   # Lanzadores, URDF y configuración MoveIt 2 del laboratorio
-└── rg2_driver/                     # Driver de acción para la pinza OnRobot RG2
+├── analizador_datos_ur3e/             # Paquete principal de la práctica
+│   ├── analizador_datos_ur3e/
+│   │   ├── models.py                  # Modelos de datos cinemáticos (@dataclass)
+│   │   ├── trajectory_storage.py      # Exportación de trayectorias a formato CSV ancho
+│   │   ├── ur3e_data_analyzer.py      # Nodo suscriptor de /joint_states y análisis cinemático
+│   │   └── control_robot.py           # Nodo de planificación y ejecución de trayectorias (MoveIt 2)
+│   └── data/                          # Archivos CSV generados por trayectoria (ignorados en Git)
+├── launcher_robots_lab_robotica/      # Lanzadores, URDF y configuración MoveIt 2 del laboratorio
+└── rg2_driver/                        # Driver de acción para la pinza OnRobot RG2
 ```
 
 ## Puesta en Marcha y Ejecución
@@ -46,7 +49,7 @@ bash ./lab.sh sim 203
 
 ### 3. Ejecutar el nodo analizador de datos (Terminal 2)
 
-Abre una terminal en el contenedor y lanza el suscriptor:
+Abre una terminal en el contenedor y lanza el suscriptor (al detenerlo con `Ctrl+C` exportará automáticamente las trayectorias registradas a `ros_workspace/src/analizador_datos_ur3e/data/`):
 
 ```bash
 bash ./lab.sh terminal
@@ -74,7 +77,8 @@ bash ./lab.sh parar
 - [x] Paquete `analizador_datos_ur3e` configurado con sus dependencias y ejecutables.
 - [x] Suscripción a `/joint_states` y lectura de posiciones articulares (`ur3e_data_analyzer`).
 - [x] Nodo de movimiento con MoveIt 2 integrado (`control_robot`).
-- [ ] Extracción de velocidad y marca de tiempo (`timestamp`).
-- [ ] Cálculo numérico y almacenamiento de la aceleración articular.
-- [ ] Ejecución y separación de datos de las 3 trayectorias (articular, lineal y circular).
-- [ ] Retos opcionales: ingesta inteligente en movimiento y mensaje ROS 2 personalizado (`.msg`).
+- [x] Extracción de velocidad y marca de tiempo (`timestamp`).
+- [x] Cálculo numérico de aceleración articular y almacenamiento diferenciado en CSV (`models.py`, `trajectory_storage.py`).
+- [x] Reto opcional: Ingesta inteligente de datos únicamente cuando el robot está en movimiento.
+- [ ] Ejecución y etiquetado de las 3 trayectorias en `control_robot.py` (articular, lineal y circular).
+- [ ] Reto opcional: Mensaje ROS 2 personalizado (`.msg`).
