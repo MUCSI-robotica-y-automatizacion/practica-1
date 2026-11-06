@@ -2,19 +2,16 @@
 ROS 2 subscriber node for kinematic data extraction of the UR3e robot.
 """
 import rclpy
-from dataclasses import dataclass
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 
-
-@dataclass
-class JointKinematics:
-    """
-    Kinematic state of a single robot joint at a given instant.
-    """
-    position: float = 0.0
-    velocity: float = 0.0
-    acceleration: float = 0.0
+from analizador_datos_ur3e.models import (
+    JointKinematics,
+    TrajectoryRecord,
+    TrajectorySample,
+)
+from analizador_datos_ur3e.trajectory_storage import save_trajectories_to_csv
 
 
 # Ordered 6-DOF arm joints from base to wrist as defined in ur_description and ur3e_rg2.srdf.
@@ -31,6 +28,10 @@ JOINT_NAMES: list[str] = [
 JOINT_STATES_TOPIC: str = "/joint_states"
 # Default ROS 2 KEEP_LAST history queue size to buffer incoming samples without high latency.
 QOS_DEPTH: int = 10
+# Minimum angular speed (rad/s) required to consider a joint in motion.
+VELOCITY_THRESHOLD: float = 1e-3
+# Topic used to receive the active trajectory type ("joint", "linear", "circular").
+TRAJECTORY_TYPE_TOPIC: str = "/trajectory_type"
 
 
 class UR3EDataAnalyzer(Node):
@@ -47,13 +48,16 @@ class UR3EDataAnalyzer(Node):
         super().__init__("ur3e_data_analyzer")
         self.joint_names: list[str] = [f"{robot_id}_{j}" for j in JOINT_NAMES] if robot_id else list(JOINT_NAMES)
         self._joint_kinematics: dict[str, JointKinematics] = {joint: JointKinematics() for joint in self.joint_names}
+        self._trajectories: dict[int, TrajectoryRecord] = {}
+        self._trajectory_id: int = 0
         self._prev_timestamp: float | None = None
 
         self.create_subscription(JointState, JOINT_STATES_TOPIC, self._callback, QOS_DEPTH)
+        self.create_subscription(String, TRAJECTORY_TYPE_TOPIC, self._type_callback, QOS_DEPTH)
 
     def _callback(self, msg: JointState) -> None:
         """
-        Process incoming JointState messages and update joint positions.
+        Process incoming JointState messages, update kinematics, and record motion samples.
 
         Args:
             msg: Incoming JointState message containing joint positions and optional velocities.
@@ -64,7 +68,26 @@ class UR3EDataAnalyzer(Node):
         timestamp: float = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         if not self._update_kinematics(msg, timestamp):
             return
-        print(f"[{timestamp:.3f}s] {self._joint_kinematics}")
+        # Smart data ingestion: ignore static periods when the robot is not moving
+        if not self._is_moving():
+            return
+        self._record_sample(timestamp)
+
+    def _type_callback(self, msg: String) -> None:
+        """
+        Initialize a new trajectory record when a trajectory type message is received.
+
+        Args:
+            msg: Incoming String message containing the trajectory type ("joint", "linear", "circular").
+        """
+        trajectory_type: str = msg.data
+        self._trajectory_id += 1
+        self._trajectories[self._trajectory_id] = TrajectoryRecord(
+            trajectory_id=self._trajectory_id,
+            trajectory_type=trajectory_type,
+            samples=[]
+        )
+        self.get_logger().info(f"Started trajectory #{self._trajectory_id} (type: {trajectory_type})")
 
     def _update_kinematics(self, msg: JointState, timestamp: float) -> bool:
         """
@@ -93,6 +116,38 @@ class UR3EDataAnalyzer(Node):
         self._prev_timestamp = timestamp
         return is_ready
 
+    def _is_moving(self) -> bool:
+        """
+        Check whether any joint velocity exceeds the motion threshold.
+
+        Returns:
+            True if at least one joint is moving, False if the robot is static.
+        """
+        return any(
+            abs(kinematics.velocity) > VELOCITY_THRESHOLD
+            for kinematics in self._joint_kinematics.values()
+        )
+
+    def _record_sample(self, timestamp: float) -> None:
+        """
+        Append the current kinematic snapshot to the active trajectory record.
+
+        Args:
+            timestamp: Time in seconds when the sample was recorded.
+        """
+        # Fallback if the robot is moved externally (e.g., from RViz) without publishing to /trajectory_type
+        if not self._trajectories:
+            self._type_callback(String(data="unknown"))
+        self._trajectories[self._trajectory_id].samples.append(
+            TrajectorySample(timestamp=timestamp, joints=dict(self._joint_kinematics))
+        )
+
+    def export_data(self) -> None:
+        """
+        Export all recorded trajectories to CSV files.
+        """
+        save_trajectories_to_csv(self._trajectories, self.joint_names)
+
 
 def main(args: list[str] | None = None) -> None:
     """
@@ -107,7 +162,8 @@ def main(args: list[str] | None = None) -> None:
         rclpy.spin(node)
     except KeyboardInterrupt:
         print("\nShutting down data analyzer node...")
-        
+
+    node.export_data()
     node.destroy_node()
     rclpy.try_shutdown()
 

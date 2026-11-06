@@ -52,3 +52,6 @@ CATKIN_IGNORE
 
 #Archivos MAC
 .DS_Store
+
+# Archivos de trayectorias generados en ejecución
+ros_workspace/src/analizador_datos_ur3e/data/
