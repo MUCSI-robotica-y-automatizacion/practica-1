@@ -1,4 +1,4 @@
-﻿# Utilidad del entorno de Robótica y Automatización Inteligente (Windows).
+# Utilidad del entorno de Robótica y Automatización Inteligente (Windows).
 # Uso: .\lab.ps1 <comando> [opciones]     (.\lab.ps1 ayuda para ver los comandos)
 param(
     [Parameter(Position = 0)][string]$Comando = "ayuda",
@@ -42,7 +42,7 @@ function Instalar-Docker {
 function Compilar {
     Comprobar-Docker
     $s = Servicio-Activo
-    docker @Compose exec -T -u laboratorio $s bash -lc "source /opt/ros/jazzy/setup.bash; cd ~/ros_workspace && colcon build --symlink-install"
+    docker @Compose exec -T -u laboratorio $s bash -lc "sudo chown -R laboratorio:laboratorio ~/ros_workspace/{build,install,log} 2>/dev/null || true; source /opt/ros/jazzy/setup.bash; cd ~/ros_workspace && colcon build --symlink-install"
     if ($LASTEXITCODE -ne 0) { Fallo "Falló la compilación." }
 }
 

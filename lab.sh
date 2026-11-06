@@ -100,7 +100,7 @@ cmd_iniciar() {
 cmd_compilar() {
     comprobar_docker
     servicio_activo; local s=$SERVICIO
-    "${COMPOSE[@]}" exec -T -u laboratorio "$s" bash -lc "source /opt/ros/jazzy/setup.bash; cd ~/ros_workspace && colcon build --symlink-install"
+    "${COMPOSE[@]}" exec -T -u laboratorio "$s" bash -lc "sudo chown -R laboratorio:laboratorio ~/ros_workspace/{build,install,log} 2>/dev/null || true; source /opt/ros/jazzy/setup.bash; cd ~/ros_workspace && colcon build --symlink-install"
 }
 
 cmd_parar() {

@@ -3,6 +3,8 @@
 sudo -u laboratorio mkdir -pm700 /tmp/runtime-laboratorio
 sudo chown laboratorio:laboratorio /tmp/runtime-laboratorio
 sudo -u laboratorio chmod 700 /tmp/runtime-laboratorio
+sudo mkdir -p /home/laboratorio/ros_workspace/build /home/laboratorio/ros_workspace/install /home/laboratorio/ros_workspace/log
+sudo chown -R laboratorio:laboratorio /home/laboratorio/ros_workspace/build /home/laboratorio/ros_workspace/install /home/laboratorio/ros_workspace/log
 export HOME=/home/laboratorio
 export USER=laboratorio
 export LOGNAME=laboratorio

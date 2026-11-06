@@ -13,7 +13,10 @@ services:
     cpus: ${LAB_CPUS:-4}
     pids_limit: 4096
     volumes:
-      - ./ros_workspace:/home/laboratorio/ros_workspace
+      - ./ros_workspace/src:/home/laboratorio/ros_workspace/src
+      - ros_workspace_build:/home/laboratorio/ros_workspace/build
+      - ros_workspace_install:/home/laboratorio/ros_workspace/install
+      - ros_workspace_log:/home/laboratorio/ros_workspace/log
     ports:
       - 6081:6081
       - 5901:5901
@@ -40,7 +43,10 @@ services:
     profiles:
       - local_gpu
     volumes:
-      - ./ros_workspace:/home/laboratorio/ros_workspace
+      - ./ros_workspace/src:/home/laboratorio/ros_workspace/src
+      - ros_workspace_build:/home/laboratorio/ros_workspace/build
+      - ros_workspace_install:/home/laboratorio/ros_workspace/install
+      - ros_workspace_log:/home/laboratorio/ros_workspace/log
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ${XAUTHORITY:-0}:/root/.Xauthority
       - /dev:/dev
@@ -69,7 +75,10 @@ services:
     profiles:
       - local
     volumes:
-      - ./ros_workspace:/home/laboratorio/ros_workspace
+      - ./ros_workspace/src:/home/laboratorio/ros_workspace/src
+      - ros_workspace_build:/home/laboratorio/ros_workspace/build
+      - ros_workspace_install:/home/laboratorio/ros_workspace/install
+      - ros_workspace_log:/home/laboratorio/ros_workspace/log
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ${XAUTHORITY:-0}:/root/.Xauthority
       - /dev:/dev
@@ -77,3 +86,8 @@ services:
       - /dev/shm:rw
     environment:
       - DISPLAY=${DISPLAY:-0}
+
+volumes:
+  ros_workspace_build:
+  ros_workspace_install:
+  ros_workspace_log:
