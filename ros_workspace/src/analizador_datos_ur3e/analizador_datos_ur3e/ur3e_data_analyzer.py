@@ -1,74 +1,73 @@
-#!/usr/bin/python3
-
+"""
+ROS 2 subscriber node for kinematic data extraction of the UR3e robot.
+"""
 import rclpy
-import time
-import threading
-
 from rclpy.node import Node
-from rclpy.executors import MultiThreadedExecutor
-
-
 from sensor_msgs.msg import JointState
-from tf2_ros import Buffer, TransformListener
 
-SISTEMA_REFERENCIA = "world"  # En ROS 2 el sistema de referencia raíz del robot es "world"
-GRUPO = "robot"
-EFECTOR_FINAL = "wrist_3_link"
-ARTICULACIONES = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
-                  "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
-FACTOR_ESCALA = 0.1  # Velocidad y aceleración máximas (fracción de las máximas del robot)
+
+# Ordered 6-DOF arm joints from base to wrist as defined in ur_description and ur3e_rg2.srdf.
+# Used to filter out the RG2 gripper joint and enforce a consistent kinematic order.
+JOINT_NAMES: list[str] = [
+    "shoulder_pan_joint",
+    "shoulder_lift_joint",
+    "elbow_joint",
+    "wrist_1_joint",
+    "wrist_2_joint",
+    "wrist_3_joint"
+]
+# Standard topic published by ros2_control's joint_state_broadcaster (sensor_msgs/msg/JointState).
+JOINT_STATES_TOPIC: str = "/joint_states"
+# Default ROS 2 KEEP_LAST history queue size to buffer incoming samples without high latency.
+QOS_DEPTH: int = 10
 
 
 class UR3EDataAnalyzer(Node):
-    def __init__(self, id_robot: str = "") -> None:
-        super().__init__("posicion_robot")
-        if id_robot:
-            self.group_name = f"robot_{id_robot}"
-            self.efector_final = f"{id_robot}_{EFECTOR_FINAL}"
-            self.articulaciones = [f"{id_robot}_{j}" for j in ARTICULACIONES]
-            accion_pinza = f"robot_{id_robot}/rg2_action_server"
-        else:
-            self.group_name = GRUPO
-            self.efector_final = EFECTOR_FINAL
-            self.articulaciones = list(ARTICULACIONES)
-            accion_pinza = "rg2_action_server"
-        self.__estado_articulaciones = {}
-        
-        self.create_subscription(JointState, "/joint_states", self.__cb_joint_states, 10)
+    """
+    Subscriber node that reads real-time joint states from the UR3e manipulator.
+    """
+    def __init__(self, robot_id: str = "") -> None:
+        """
+        Initialize the node and subscribe to the joint states topic.
 
-        # El siguiente código es para que se ejecute continuamente y no solo imprima una vez la salida y se cierre
-        self.ejecutor = MultiThreadedExecutor()
-        self.ejecutor.add_node(self)
-        threading.Thread(target=self.ejecutor.spin, daemon=True).start()
+        Args:
+            robot_id: Optional prefix ("203", "204", etc.) for multi-robot scenes.
+        """
+        super().__init__("ur3e_data_analyzer")
+        self.joint_names: list[str] = [f"{robot_id}_{j}" for j in JOINT_NAMES] if robot_id else list(JOINT_NAMES)
+        self._joint_positions: dict[str, float] = {}
+        self.create_subscription(JointState, JOINT_STATES_TOPIC, self._callback, QOS_DEPTH)
 
-        while not all(j in self.__estado_articulaciones for j in self.articulaciones):
-                    time.sleep(0.05)
-
-    def __cb_joint_states(self, msg: JointState) -> None:
-        for nombre, posicion in zip(msg.name, msg.position):
-            self.__estado_articulaciones[nombre] = posicion
-
-    def articulaciones_actuales(self) -> list:
-        return [self.__estado_articulaciones[j] for j in self.articulaciones]
+    def _callback(self, msg: JointState) -> None:
+        """
+        Process incoming JointState messages and update joint positions.
+        """
+        # Ignore messages that do not contain the UR3e arm joints (e.g., RG2 gripper messages)
+        if not all(joint in msg.name for joint in self.joint_names):
+            return
+        raw_positions: dict[str, float] = dict(zip(msg.name, msg.position))
+        for joint in self.joint_names:
+            self._joint_positions[joint] = raw_positions[joint]
+        print(f"Received joint positions: {self._joint_positions}")
 
 
-def main(args=None):
+def main(args: list[str] | None = None) -> None:
+    """
+    Initialize rclpy, spin the UR3EDataAnalyzer node, and handle clean shutdown.
+    """
     rclpy.init(args=args)
-    nodo = UR3EDataAnalyzer()
+    node: UR3EDataAnalyzer = UR3EDataAnalyzer()
 
-    print("Conexión establecida, Ctrl+C para salir")
+    print("Connection established, press Ctrl+C to exit")
 
     try:
-        while rclpy.ok():
-            print(nodo.articulaciones_actuales())
-            time.sleep(0.5) 
+        rclpy.spin(node)
     except KeyboardInterrupt:
-        print("\nFinalizando el script de lectura...")
-
-
-    nodo.ejecutor.shutdown()
-    nodo.destroy_node()
+        print("\nShutting down data analyzer node...")
+        
+    node.destroy_node()
     rclpy.try_shutdown()
+
 
 if __name__ == '__main__':
     main()
