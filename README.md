@@ -1,133 +1,80 @@
-# Práctica 1 · Análisis cinemático del UR3e
+# Práctica 1 · Análisis Cinemático del UR3e
 
-Práctica de **Robótica y Automatización Inteligente** para la extracción y el
-análisis de datos cinemáticos de un robot UR3e utilizando ROS 2 Jazzy.
+Proyecto de **Robótica y Automatización Inteligente** (MUCSI) para el control de trayectorias, extracción en tiempo real y análisis de datos cinemáticos de un brazo robótico **UR3e** utilizando **ROS 2 Jazzy** y **MoveIt 2**.
 
-## Documentación de la actividad
+## Documentación
 
-- [Enunciado y tareas](TASKS.md)
-- [Documentación inicial del entorno](README-INITIAL.md)
+- [Enunciado y tareas de la práctica](TASKS.md)
+- [Bitácora de desarrollo](LOGS.md)
+- [Documentación base del entorno Docker/ROS 2](README-INITIAL.md)
 
-## Estado del proyecto
-
-- [x] Entorno ROS 2 Jazzy ejecutándose con Docker.
-- [x] Simulación del UR3e verificada.
-- [x] Workspace separado del sistema de archivos del host.
-- [x] Paquete propio creado: `analizador_datos_ur3e`.
-- [x] Nodo inicial creado: `ur3e_data_analyzer`.
-- [ ] Suscripción a `/joint_states`.
-- [ ] Extracción de posición, velocidad y timestamp.
-- [ ] Cálculo y almacenamiento de la aceleración.
-- [ ] Ejecución y separación de datos de las trayectorias lineal, articular y circular.
-
-## Estructura del workspace
-
-El código fuente se conserva en el repositorio:
+## Arquitectura del Proyecto
 
 ```text
-ros_workspace/
-└── src/
-    ├── analizador_datos_ur3e/       # Desarrollo de la práctica
-    ├── launcher_robots_lab_robotica/ # Infraestructura del laboratorio
-    └── rg2_driver/                  # Driver de la pinza RG2
+ros_workspace/src/
+├── analizador_datos_ur3e/          # Paquete principal de la práctica
+│   └── analizador_datos_ur3e/
+│       ├── ur3e_data_analyzer.py   # Nodo suscriptor de /joint_states y análisis cinemático
+│       └── control_robot.py        # Nodo de planificación y ejecución de trayectorias (MoveIt 2)
+├── launcher_robots_lab_robotica/   # Lanzadores, URDF y configuración MoveIt 2 del laboratorio
+└── rg2_driver/                     # Driver de acción para la pinza OnRobot RG2
 ```
 
-Solo `ros_workspace/src` se monta desde el host. Los directorios generados por
-ROS 2 se almacenan en volúmenes Docker definidos en
-[`docker-compose.override.yml`](docker-compose.override.yml):
+## Puesta en Marcha y Ejecución
 
-```text
-build/   # Artefactos de compilación
-install/ # Paquetes instalados
-log/     # Logs de colcon
-```
+En Windows sustituye `bash ./lab.sh` por `.\lab.bat`.
 
-De esta forma, `build`, `install` y `log` no aparecen en el directorio local ni
-se añaden al repositorio.
+### 1. Iniciar el entorno y compilar
 
-## Puesta en marcha
-
-Desde la raíz del repositorio:
+Desde la raíz del repositorio, levanta el contenedor Docker (abre automáticamente el escritorio virtual en `http://localhost:6081`, contraseña `laboratorio`):
 
 ```bash
 bash ./lab.sh iniciar
 ```
 
-El comando construye la imagen, crea el contenedor y compila el workspace en la
-primera ejecución. Para recompilar después de modificar el código:
+Si realizas cambios en `setup.py` o `package.xml`, recompila el workspace:
 
 ```bash
 bash ./lab.sh compilar
 ```
 
-Para abrir una terminal dentro del contenedor:
-
-```bash
-bash ./lab.sh terminal
-```
-
-Para lanzar la simulación del robot 203:
+### 2. Lanzar la simulación del UR3e (Terminal 1)
 
 ```bash
 bash ./lab.sh sim 203
 ```
 
-También están disponibles los robots `204`, `205` y `206`, además de las
-escenas dobles `203-204` y `205-206`.
+### 3. Ejecutar el nodo analizador de datos (Terminal 2)
 
-## Paquete y nodo
-
-El paquete de la práctica se llama `analizador_datos_ur3e` y contiene el nodo
-principal `ur3e_data_analyzer`. Se creó con:
-
-```bash
-ros2 pkg create \
-  --build-type ament_python \
-  --license Apache-2.0 \
-  --dependencies rclpy sensor_msgs \
-  --node-name ur3e_data_analyzer \
-  analizador_datos_ur3e
-```
-
-Las dependencias iniciales son:
-
-- `rclpy`: permite crear y ejecutar nodos ROS 2 en Python.
-- `sensor_msgs`: proporciona el mensaje `JointState`, publicado por el robot.
-
-El nodo es todavía una plantilla estructural; la lógica de suscripción y
-procesamiento se implementará en los siguientes pasos.
-
-## Verificación del paquete
-
-Después de compilar, entra en el contenedor:
+Abre una terminal en el contenedor y lanza el suscriptor:
 
 ```bash
 bash ./lab.sh terminal
+ros2 run analizador_datos_ur3e ur3e_data_analyzer
 ```
 
-Activa ROS 2 y el workspace:
+### 4. Ejecutar el nodo de movimiento del robot (Terminal 3)
+
+En otra terminal dentro del contenedor, lanza la secuencia de movimiento:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-source ~/ros_workspace/install/setup.bash
+bash ./lab.sh terminal
+ros2 run analizador_datos_ur3e control_robot
 ```
 
-Comprueba que el paquete está disponible:
+### 5. Detener el entorno
 
 ```bash
-ros2 pkg list | grep analizador_datos_ur3e
+bash ./lab.sh parar
 ```
 
-La salida esperada es:
+## Estado de Desarrollo
 
-```text
-analizador_datos_ur3e
-```
-
-## Siguiente paso
-
-Implementar la suscripción del nodo a `/joint_states` y verificar que recibe
-mensajes de tipo `sensor_msgs/msg/JointState`. El procesamiento de aceleración,
-la clasificación de trayectorias y el almacenamiento de resultados se añadirá
-progresivamente, manteniendo una estructura orientada a objetos y siguiendo
-PEP 8.
+- [x] Entorno ROS 2 Jazzy en Docker y simulación del UR3e verificados.
+- [x] Paquete `analizador_datos_ur3e` configurado con sus dependencias y ejecutables.
+- [x] Suscripción a `/joint_states` y lectura de posiciones articulares (`ur3e_data_analyzer`).
+- [x] Nodo de movimiento con MoveIt 2 integrado (`control_robot`).
+- [ ] Extracción de velocidad y marca de tiempo (`timestamp`).
+- [ ] Cálculo numérico y almacenamiento de la aceleración articular.
+- [ ] Ejecución y separación de datos de las 3 trayectorias (articular, lineal y circular).
+- [ ] Retos opcionales: ingesta inteligente en movimiento y mensaje ROS 2 personalizado (`.msg`).
