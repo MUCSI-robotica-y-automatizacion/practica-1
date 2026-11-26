@@ -43,7 +43,7 @@ FACTOR_ESCALA = 0.1  # Velocidad y aceleración máximas (fracción de las máxi
 
 class PosicionRobot(Node):
     def __init__(self, id_robot: str = "") -> None:
-        super().__init__("ur3e_trajectory_controller")
+        super().__init__("posicion_robot")
         if id_robot:
             self.group_name = f"robot_{id_robot}"
             self.efector_final = f"{id_robot}_{EFECTOR_FINAL}"
