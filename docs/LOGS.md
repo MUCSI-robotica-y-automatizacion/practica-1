@@ -101,10 +101,6 @@ ros2 pkg create \
   - Siguiendo la [documentación oficial de ROS 2 Jazzy para la creación de interfaces `.msg` personalizadas](https://docs.ros.org/en/jazzy/Tutorials/Beginner-Client-Libraries/Custom-ROS2-Interfaces.html), dado que el generador IDL `rosidl_default_generators` requiere compilación CMake, se creó el paquete dedicado [paquete `ur3e_interfaces`](../ros_workspace/src/ur3e_interfaces) en `ros_workspace/src/` configurado mediante [archivo `CMakeLists.txt`](../ros_workspace/src/ur3e_interfaces/CMakeLists.txt) y [manifiesto `package.xml`](../ros_workspace/src/ur3e_interfaces/package.xml).
 - **Definición del mensaje [`JointKinematicState.msg`](../ros_workspace/src/ur3e_interfaces/msg/JointKinematicState.msg)**:
   - Se diseñó la estructura del mensaje para empaquetar y transmitir simultáneamente la marca temporal (`float64 timestamp`), el tipo de trayectoria activa (`string trajectory_type`), la lista ordenada de articulaciones (`string[] joint_names`) y los vectores calculados de posición (`float64[] positions`), velocidad (`float64[] velocities`) y aceleración (`float64[] accelerations`).
-
----
-
-## Tareas Pendientes
-- **Publicación en tiempo real del mensaje personalizado en `ur3e_data_analyzer.py`**:
-  - Declarar la dependencia `<depend>ur3e_interfaces</depend>` en [manifiesto `package.xml`](../ros_workspace/src/analizador_datos_ur3e/package.xml) del paquete `analizador_datos_ur3e`.
-  - Crear el publicador de `JointKinematicState` en [nodo `ur3e_data_analyzer.py`](../ros_workspace/src/analizador_datos_ur3e/analizador_datos_ur3e/ur3e_data_analyzer.py) para emitir simultáneamente los datos calculados de posición, velocidad y aceleración en cada muestra procesada.
+- **Publicación en tiempo real desde `UR3EDataAnalyzer` ([nodo `ur3e_data_analyzer.py`](../ros_workspace/src/analizador_datos_ur3e/analizador_datos_ur3e/ur3e_data_analyzer.py))**:
+  - Se declaró la dependencia `<depend>ur3e_interfaces</depend>` en [manifiesto `package.xml`](../ros_workspace/src/analizador_datos_ur3e/package.xml) y se añadió el publicador al topic `JOINT_KINEMATICS_TOPIC = "/joint_kinematics"`.
+  - A través del método privado `_publish_kinematics(timestamp)`, el nodo emite una instancia de `JointKinematicState` cada vez que registra una muestra en movimiento (`_is_moving() == True`), verificándose su recepción en tiempo real mediante `ros2 topic echo /joint_kinematics --once`.
