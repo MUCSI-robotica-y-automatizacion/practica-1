@@ -30,6 +30,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
+from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
 SISTEMA_REFERENCIA = "world"  # En ROS 2 el sistema de referencia raíz del robot es "world"
@@ -56,6 +57,7 @@ class PosicionRobot(Node):
         self.__estado_articulaciones = {}
         
         self.create_subscription(JointState, "/joint_states", self.__cb_joint_states, 10)
+        self.trajectory_type_pub = self.create_publisher(String, "/trajectory_type", 10)
 
         self.move_group_client = ActionClient(self, MoveGroup, "move_action")
         self.execute_client = ActionClient(self, ExecuteTrajectory, "execute_trajectory")
@@ -207,6 +209,7 @@ def main(args: list[str] | None = None) -> None:
     #Movimiento joint del robot
     print("\nMovimiento joint del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
+    nodo.trajectory_type_pub.publish(String(data="joint"))
     #Grados en radianes
     nodo.mover_articulaciones([2.27, -1.12, 1.13, -1.62, -1.55, 0.0]) 
     print("Posición final:", nodo.articulaciones_actuales())
@@ -215,6 +218,7 @@ def main(args: list[str] | None = None) -> None:
     #GetCartesianPath
     print("\nMovimiento lineal del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
+    nodo.trajectory_type_pub.publish(String(data="linear"))
     nodo.mover_lineal(0.0, -0.3, 0) #mover el efector final 30 cm en -Y
     nodo.mover_lineal(0.0, 0.35, 0) #mover el efector final 35 cm en Y
     print("Posición final:", nodo.articulaciones_actuales())
@@ -222,6 +226,7 @@ def main(args: list[str] | None = None) -> None:
     #Movimiento circular del robot 
     print("\nMovimiento circular de la base del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
+    nodo.trajectory_type_pub.publish(String(data="circular"))
     nodo.mover_circular(0.1, 36, False) #Mover el efector final en un círculo de radio 10 cm
     nodo.mover_circular(0.05, 36, True) #Mover el efector final en un círculo de radio 5 cm al lado contrario
     print("Posición final:", nodo.articulaciones_actuales())
