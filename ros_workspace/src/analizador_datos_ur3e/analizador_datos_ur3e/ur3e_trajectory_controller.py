@@ -42,7 +42,7 @@ FACTOR_ESCALA = 0.1  # Velocidad y aceleración máximas (fracción de las máxi
 
 class PosicionRobot(Node):
     def __init__(self, id_robot: str = "") -> None:
-        super().__init__("posicion_robot")
+        super().__init__("ur3e_trajectory_controller")
         if id_robot:
             self.group_name = f"robot_{id_robot}"
             self.efector_final = f"{id_robot}_{EFECTOR_FINAL}"
@@ -192,8 +192,8 @@ class PosicionRobot(Node):
         return self._ejecutar_waypoints_cartesianos(waypoints)
 
 
-if __name__ == '__main__':
-    rclpy.init()
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
     nodo = PosicionRobot()
 
     pi_medios = pi / 2
@@ -226,14 +226,10 @@ if __name__ == '__main__':
     nodo.mover_circular(0.05, 36, True) #Mover el efector final en un círculo de radio 5 cm al lado contrario
     print("Posición final:", nodo.articulaciones_actuales())
 
-    '''#Imprimir continuamente la posición de las articulaciones del robot
-    try:
-        while rclpy.ok():
-            print(nodo.articulaciones_actuales())
-            time.sleep(0.5) 
-    except KeyboardInterrupt:
-        print("\nFinalizando el script de lectura...")'''
-
     nodo.ejecutor.shutdown()
     nodo.destroy_node()
     rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

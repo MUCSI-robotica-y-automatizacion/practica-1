@@ -25,7 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'ur3e_data_analyzer = analizador_datos_ur3e.ur3e_data_analyzer:main',
-            'control_robot = analizador_datos_ur3e.control_robot:main',
+            'ur3e_trajectory_controller = analizador_datos_ur3e.ur3e_trajectory_controller:main',
         ],
     },
 )
