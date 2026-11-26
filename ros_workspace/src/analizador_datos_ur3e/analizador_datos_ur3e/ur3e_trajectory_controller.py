@@ -30,6 +30,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
+from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
 SISTEMA_REFERENCIA = "world"  # En ROS 2 el sistema de referencia raíz del robot es "world"
@@ -53,9 +54,10 @@ class PosicionRobot(Node):
             self.efector_final = EFECTOR_FINAL
             self.articulaciones = list(ARTICULACIONES)
             accion_pinza = "rg2_action_server"
-        self.__estado_articulaciones = {}
+        self._estado_articulaciones = {}
         
-        self.create_subscription(JointState, "/joint_states", self.__cb_joint_states, 10)
+        self.create_subscription(JointState, "/joint_states", self._cb_joint_states, 10)
+        self.trajectory_type_pub = self.create_publisher(String, "/trajectory_type", 10)
 
         self.move_group_client = ActionClient(self, MoveGroup, "move_action")
         self.execute_client = ActionClient(self, ExecuteTrajectory, "execute_trajectory")
@@ -70,23 +72,23 @@ class PosicionRobot(Node):
         self.ejecutor.add_node(self)
         threading.Thread(target=self.ejecutor.spin, daemon=True).start()
 
-        while not all(j in self.__estado_articulaciones for j in self.articulaciones):
+        while not all(j in self._estado_articulaciones for j in self.articulaciones):
                     time.sleep(0.05)
 
     @staticmethod
-    def __esperar(future):
+    def _esperar(future):
         while not future.done():
             time.sleep(0.01)
         return future.result()
 
-    def __cb_joint_states(self, msg: JointState) -> None:
+    def _cb_joint_states(self, msg: JointState) -> None:
         for nombre, posicion in zip(msg.name, msg.position):
-            self.__estado_articulaciones[nombre] = posicion
+            self._estado_articulaciones[nombre] = posicion
 
     def articulaciones_actuales(self) -> list:
-        return [self.__estado_articulaciones[j] for j in self.articulaciones]
+        return [self._estado_articulaciones[j] for j in self.articulaciones]
 
-    def __ir_a(self, restricciones: Constraints, wait: bool) -> bool:
+    def _ir_a(self, restricciones: Constraints, wait: bool) -> bool:
         goal = MoveGroup.Goal()
         goal.request.group_name = self.group_name
         goal.request.num_planning_attempts = 10
@@ -99,12 +101,12 @@ class PosicionRobot(Node):
         goal.planning_options.planning_scene_diff.robot_state.is_diff = True
         goal.planning_options.plan_only = False
     
-        goal_handle = self.__esperar(self.move_group_client.send_goal_async(goal))
+        goal_handle = self._esperar(self.move_group_client.send_goal_async(goal))
         if not goal_handle.accepted:
             return False
         if not wait:
             return True
-        resultado = self.__esperar(goal_handle.get_result_async()).result
+        resultado = self._esperar(goal_handle.get_result_async()).result
         return resultado.error_code.val == MoveItErrorCodes.SUCCESS
 
     #Joint
@@ -114,7 +116,7 @@ class PosicionRobot(Node):
             restricciones.joint_constraints.append(JointConstraint(
                 joint_name=nombre, position=float(valor),
                 tolerance_above=0.001, tolerance_below=0.001, weight=1.0))
-        return self.__ir_a(restricciones, wait)
+        return self._ir_a(restricciones, wait)
 
     def _obtener_pose_actual(self) -> Pose:
         transformacion = self.tf_buffer.lookup_transform(
@@ -146,18 +148,18 @@ class PosicionRobot(Node):
         peticion.jump_threshold = 0.0    # Desactiva detección de saltos bruscos
         peticion.avoid_collisions = True
 
-        respuesta = self.__esperar(self.cartesian_client.call_async(peticion))
+        respuesta = self._esperar(self.cartesian_client.call_async(peticion))
         if respuesta.fraction < 0.90:
             self.get_logger().warn(f"Trayectoria incompleta: solo {respuesta.fraction*100:.1f}%")
             return False
 
         goal = ExecuteTrajectory.Goal()
         goal.trajectory = respuesta.solution
-        goal_handle = self.__esperar(self.execute_client.send_goal_async(goal))
+        goal_handle = self._esperar(self.execute_client.send_goal_async(goal))
         if not goal_handle.accepted:
             return False
 
-        resultado = self.__esperar(goal_handle.get_result_async()).result
+        resultado = self._esperar(goal_handle.get_result_async()).result
         return resultado.error_code.val == MoveItErrorCodes.SUCCESS
 
     #Movimiento lineal del robot a partir de una lista de poses
@@ -192,8 +194,8 @@ class PosicionRobot(Node):
         return self._ejecutar_waypoints_cartesianos(waypoints)
 
 
-if __name__ == '__main__':
-    rclpy.init()
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
     nodo = PosicionRobot()
 
     pi_medios = pi / 2
@@ -207,14 +209,15 @@ if __name__ == '__main__':
     #Movimiento joint del robot
     print("\nMovimiento joint del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
+    nodo.trajectory_type_pub.publish(String(data="joint"))
     #Grados en radianes
     nodo.mover_articulaciones([2.27, -1.12, 1.13, -1.62, -1.55, 0.0]) 
     print("Posición final:", nodo.articulaciones_actuales())
 
-    #Pendiente de implementar el movimiento lineal
-    #GetCartesianPath
+    #Movimiento lineal del robot (GetCartesianPath)
     print("\nMovimiento lineal del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
+    nodo.trajectory_type_pub.publish(String(data="linear"))
     nodo.mover_lineal(0.0, -0.3, 0) #mover el efector final 30 cm en -Y
     nodo.mover_lineal(0.0, 0.35, 0) #mover el efector final 35 cm en Y
     print("Posición final:", nodo.articulaciones_actuales())
@@ -222,18 +225,15 @@ if __name__ == '__main__':
     #Movimiento circular del robot 
     print("\nMovimiento circular de la base del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
+    nodo.trajectory_type_pub.publish(String(data="circular"))
     nodo.mover_circular(0.1, 36, False) #Mover el efector final en un círculo de radio 10 cm
     nodo.mover_circular(0.05, 36, True) #Mover el efector final en un círculo de radio 5 cm al lado contrario
     print("Posición final:", nodo.articulaciones_actuales())
 
-    '''#Imprimir continuamente la posición de las articulaciones del robot
-    try:
-        while rclpy.ok():
-            print(nodo.articulaciones_actuales())
-            time.sleep(0.5) 
-    except KeyboardInterrupt:
-        print("\nFinalizando el script de lectura...")'''
-
     nodo.ejecutor.shutdown()
     nodo.destroy_node()
     rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

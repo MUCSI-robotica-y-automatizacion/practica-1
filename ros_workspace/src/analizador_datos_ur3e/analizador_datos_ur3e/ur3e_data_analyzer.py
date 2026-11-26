@@ -5,6 +5,7 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
+from ur3e_interfaces.msg import JointKinematicState
 
 from analizador_datos_ur3e.models import (
     JointKinematics,
@@ -32,6 +33,8 @@ QOS_DEPTH: int = 10
 VELOCITY_THRESHOLD: float = 1e-3
 # Topic used to receive the active trajectory type ("joint", "linear", "circular").
 TRAJECTORY_TYPE_TOPIC: str = "/trajectory_type"
+# Topic used to publish real-time custom kinematic state messages (ur3e_interfaces/msg/JointKinematicState).
+JOINT_KINEMATICS_TOPIC: str = "/joint_kinematics"
 
 
 class UR3EDataAnalyzer(Node):
@@ -54,6 +57,7 @@ class UR3EDataAnalyzer(Node):
 
         self.create_subscription(JointState, JOINT_STATES_TOPIC, self._callback, QOS_DEPTH)
         self.create_subscription(String, TRAJECTORY_TYPE_TOPIC, self._type_callback, QOS_DEPTH)
+        self._kinematics_pub = self.create_publisher(JointKinematicState, JOINT_KINEMATICS_TOPIC, QOS_DEPTH)
 
     def _callback(self, msg: JointState) -> None:
         """
@@ -72,6 +76,7 @@ class UR3EDataAnalyzer(Node):
         if not self._is_moving():
             return
         self._record_sample(timestamp)
+        self._publish_kinematics(timestamp)
 
     def _type_callback(self, msg: String) -> None:
         """
@@ -142,6 +147,22 @@ class UR3EDataAnalyzer(Node):
             TrajectorySample(timestamp=timestamp, joints=dict(self._joint_kinematics))
         )
 
+    def _publish_kinematics(self, timestamp: float) -> None:
+        """
+        Publish the current joint positions, velocities, and accelerations in a single custom message.
+
+        Args:
+            timestamp: Time in seconds corresponding to the kinematic snapshot.
+        """
+        msg = JointKinematicState()
+        msg.timestamp = timestamp
+        msg.trajectory_type = self._trajectories[self._trajectory_id].trajectory_type
+        msg.joint_names = list(self.joint_names)
+        msg.positions = [self._joint_kinematics[joint].position for joint in self.joint_names]
+        msg.velocities = [self._joint_kinematics[joint].velocity for joint in self.joint_names]
+        msg.accelerations = [self._joint_kinematics[joint].acceleration for joint in self.joint_names]
+        self._kinematics_pub.publish(msg)
+
     def export_data(self) -> None:
         """
         Export all recorded trajectories to CSV files.
@@ -170,4 +191,3 @@ def main(args: list[str] | None = None) -> None:
 
 if __name__ == '__main__':
     main()
-

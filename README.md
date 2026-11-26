@@ -12,15 +12,18 @@ Proyecto de **Robótica y Automatización Inteligente** (MUCSI) para el control 
 
 ```text
 ros_workspace/src/
-├── analizador_datos_ur3e/             # Paquete principal de la práctica
+├── analizador_datos_ur3e/                  # Paquete principal de la práctica (ament_python)
 │   ├── analizador_datos_ur3e/
-│   │   ├── models.py                  # Modelos de datos cinemáticos (@dataclass)
-│   │   ├── trajectory_storage.py      # Exportación de trayectorias a formato CSV ancho
-│   │   ├── ur3e_data_analyzer.py      # Nodo suscriptor de /joint_states y análisis cinemático
-│   │   └── control_robot.py           # Nodo de planificación y ejecución de trayectorias (MoveIt 2)
-│   └── data/                          # Archivos CSV generados por trayectoria (ignorados en Git)
-├── launcher_robots_lab_robotica/      # Lanzadores, URDF y configuración MoveIt 2 del laboratorio
-└── rg2_driver/                        # Driver de acción para la pinza OnRobot RG2
+│   │   ├── models.py                       # Modelos de datos cinemáticos (@dataclass)
+│   │   ├── trajectory_storage.py           # Exportación de trayectorias a formato CSV ancho
+│   │   ├── ur3e_data_analyzer.py           # Nodo suscriptor de /joint_states y publicador de /joint_kinematics
+│   │   └── ur3e_trajectory_controller.py   # Nodo de planificación y ejecución de trayectorias (MoveIt 2)
+│   └── data/                               # Archivos CSV generados por trayectoria (ignorados en Git)
+├── ur3e_interfaces/                        # Paquete de interfaces personalizadas (ament_cmake)
+│   └── msg/
+│       └── JointKinematicState.msg         # Mensaje ROS 2 con posición, velocidad y aceleración simultáneas
+├── launcher_robots_lab_robotica/           # Lanzadores, URDF y configuración MoveIt 2 del laboratorio
+└── rg2_driver/                             # Driver de acción para la pinza OnRobot RG2
 ```
 
 ## Puesta en Marcha y Ejecución
@@ -58,11 +61,17 @@ ros2 run analizador_datos_ur3e ur3e_data_analyzer
 
 ### 4. Ejecutar el nodo de movimiento del robot (Terminal 3)
 
-En otra terminal dentro del contenedor, lanza la secuencia de movimiento:
+En otra terminal dentro del contenedor, lanza la secuencia de movimiento (articular, lineal y circular):
 
 ```bash
 bash ./lab.sh terminal
-ros2 run analizador_datos_ur3e control_robot
+ros2 run analizador_datos_ur3e ur3e_trajectory_controller
+```
+
+*(Opcional)* Para inspeccionar en tiempo real el mensaje personalizado `ur3e_interfaces/msg/JointKinematicState` publicado durante el movimiento:
+
+```bash
+ros2 topic echo /joint_kinematics --once
 ```
 
 ### 5. Detener el entorno
@@ -76,9 +85,9 @@ bash ./lab.sh parar
 - [x] Entorno ROS 2 Jazzy en Docker y simulación del UR3e verificados.
 - [x] Paquete `analizador_datos_ur3e` configurado con sus dependencias y ejecutables.
 - [x] Suscripción a `/joint_states` y lectura de posiciones articulares (`ur3e_data_analyzer`).
-- [x] Nodo de movimiento con MoveIt 2 integrado (`control_robot`).
+- [x] Nodo de movimiento con MoveIt 2 integrado (`ur3e_trajectory_controller`).
 - [x] Extracción de velocidad y marca de tiempo (`timestamp`).
 - [x] Cálculo numérico de aceleración articular y almacenamiento diferenciado en CSV (`models.py`, `trajectory_storage.py`).
 - [x] Reto opcional: Ingesta inteligente de datos únicamente cuando el robot está en movimiento.
-- [ ] Ejecución y etiquetado de las 3 trayectorias en `control_robot.py` (articular, lineal y circular).
-- [ ] Reto opcional: Mensaje ROS 2 personalizado (`.msg`).
+- [x] Ejecución y etiquetado de las 3 trayectorias en `ur3e_trajectory_controller.py` (articular, lineal y circular).
+- [x] Reto opcional: Mensaje ROS 2 personalizado (`JointKinematicState.msg`).
