@@ -30,6 +30,15 @@ ros_workspace/src/
 
 En Windows sustituye `bash ./lab.sh` por `.\lab.bat`.
 
+### 0. Clonar el repositorio
+
+```bash
+git clone https://github.com/MUCSI-robotica-y-automatizacion/practica-1.git
+cd practica-1
+```
+
+El entorno necesita Docker con `docker compose` v2. Si no lo tienes, instálalo con `bash ./lab.sh instalar-docker`.
+
 ### 1. Iniciar el entorno y compilar
 
 Desde la raíz del repositorio, levanta el contenedor Docker (abre automáticamente el escritorio virtual en `http://localhost:6081`, contraseña `laboratorio`):
