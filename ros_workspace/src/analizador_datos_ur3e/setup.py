@@ -15,7 +15,10 @@ setup(
     zip_safe=True,
     maintainer='laboratorio',
     maintainer_email='74154670+Dysaca22@users.noreply.github.com',
-    description='ROS2 package for analyzing and recording UR3e robot joint kinematics and trajectories.',
+    description=(
+        'ROS2 package for analyzing and recording UR3e robot joint kinematics '
+        'and trajectories.'
+    ),
     license='Apache-2.0',
     extras_require={
         'test': [

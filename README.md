@@ -68,6 +68,8 @@ bash ./lab.sh terminal
 ros2 run analizador_datos_ur3e ur3e_trajectory_controller
 ```
 
+> **Antes de repetir la secuencia**, reinicia la simulación (paso 2) y el analizador (paso 3). El controlador parte de la posición inicial de la simulación; si el robot quedó en otra pose tras una ejecución anterior, el movimiento hasta esa posición se graba como una trayectoria extra `unknown` y desplaza la numeración de los CSV.
+
 *(Opcional)* Para inspeccionar en tiempo real el mensaje personalizado `ur3e_interfaces/msg/JointKinematicState` publicado durante el movimiento:
 
 ```bash
