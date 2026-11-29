@@ -2,6 +2,7 @@
 ROS 2 subscriber node for kinematic data extraction of the UR3e robot.
 """
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
@@ -194,12 +195,18 @@ def main(args: list[str] | None = None) -> None:
 
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         print("\nShutting down data analyzer node...")
-
-    node.export_data()
-    node.destroy_node()
-    rclpy.try_shutdown()
+    except Exception:
+        # Ctrl+C can shut down the context while spin() builds its wait set (RCLError).
+        if rclpy.ok():
+            raise
+        print("\nShutting down data analyzer node...")
+    finally:
+        # Export even if Ctrl+C interrupts spin() in any other way.
+        node.export_data()
+        node.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':
