@@ -99,6 +99,12 @@ class PosicionRobot(Node):
         self.ejecutor.add_node(self)
         threading.Thread(target=self.ejecutor.spin, daemon=True).start()
 
+        # Wait for MoveIt, as the class control_robot.py does: a goal sent before the server
+        # is discovered is lost, and the node then waits forever.
+        self.get_logger().info("Waiting for MoveIt (move_group)...")
+        self.move_group_client.wait_for_server()
+        self.execute_client.wait_for_server()
+
         # Sin una posición conocida de cada articulación no se puede planificar nada.
         while not all(j in self._estado_articulaciones for j in self.articulaciones):
             time.sleep(PERIODO_SONDEO_ESTADO_S)
