@@ -2,6 +2,7 @@
 ROS 2 subscriber node for kinematic data extraction of the UR3e robot.
 """
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
@@ -33,7 +34,8 @@ QOS_DEPTH: int = 10
 VELOCITY_THRESHOLD: float = 1e-3
 # Topic used to receive the active trajectory type ("joint", "linear", "circular").
 TRAJECTORY_TYPE_TOPIC: str = "/trajectory_type"
-# Topic used to publish real-time custom kinematic state messages (ur3e_interfaces/msg/JointKinematicState).
+# Topic used to publish real-time custom kinematic state messages
+# (ur3e_interfaces/msg/JointKinematicState).
 JOINT_KINEMATICS_TOPIC: str = "/joint_kinematics"
 
 
@@ -49,15 +51,21 @@ class UR3EDataAnalyzer(Node):
             robot_id: Optional prefix ("203", "204", etc.) for multi-robot scenes.
         """
         super().__init__("ur3e_data_analyzer")
-        self.joint_names: list[str] = [f"{robot_id}_{j}" for j in JOINT_NAMES] if robot_id else list(JOINT_NAMES)
-        self._joint_kinematics: dict[str, JointKinematics] = {joint: JointKinematics() for joint in self.joint_names}
+        self.joint_names: list[str] = (
+            [f"{robot_id}_{j}" for j in JOINT_NAMES] if robot_id else list(JOINT_NAMES)
+        )
+        self._joint_kinematics: dict[str, JointKinematics] = {
+            joint: JointKinematics() for joint in self.joint_names
+        }
         self._trajectories: dict[int, TrajectoryRecord] = {}
         self._trajectory_id: int = 0
         self._prev_timestamp: float | None = None
 
         self.create_subscription(JointState, JOINT_STATES_TOPIC, self._callback, QOS_DEPTH)
         self.create_subscription(String, TRAJECTORY_TYPE_TOPIC, self._type_callback, QOS_DEPTH)
-        self._kinematics_pub = self.create_publisher(JointKinematicState, JOINT_KINEMATICS_TOPIC, QOS_DEPTH)
+        self._kinematics_pub = self.create_publisher(
+            JointKinematicState, JOINT_KINEMATICS_TOPIC, QOS_DEPTH
+        )
 
     def _callback(self, msg: JointState) -> None:
         """
@@ -83,7 +91,8 @@ class UR3EDataAnalyzer(Node):
         Initialize a new trajectory record when a trajectory type message is received.
 
         Args:
-            msg: Incoming String message containing the trajectory type ("joint", "linear", "circular").
+            msg: Incoming String message containing the trajectory type
+                ("joint", "linear", "circular").
         """
         trajectory_type: str = msg.data
         self._trajectory_id += 1
@@ -92,7 +101,9 @@ class UR3EDataAnalyzer(Node):
             trajectory_type=trajectory_type,
             samples=[]
         )
-        self.get_logger().info(f"Started trajectory #{self._trajectory_id} (type: {trajectory_type})")
+        self.get_logger().info(
+            f"Started trajectory #{self._trajectory_id} (type: {trajectory_type})"
+        )
 
     def _update_kinematics(self, msg: JointState, timestamp: float) -> bool:
         """
@@ -140,7 +151,8 @@ class UR3EDataAnalyzer(Node):
         Args:
             timestamp: Time in seconds when the sample was recorded.
         """
-        # Fallback if the robot is moved externally (e.g., from RViz) without publishing to /trajectory_type
+        # Fallback if the robot is moved externally (e.g., from RViz)
+        # without publishing to /trajectory_type
         if not self._trajectories:
             self._type_callback(String(data="unknown"))
         self._trajectories[self._trajectory_id].samples.append(
@@ -149,7 +161,7 @@ class UR3EDataAnalyzer(Node):
 
     def _publish_kinematics(self, timestamp: float) -> None:
         """
-        Publish the current joint positions, velocities, and accelerations in a single custom message.
+        Publish joint positions, velocities, and accelerations in one custom message.
 
         Args:
             timestamp: Time in seconds corresponding to the kinematic snapshot.
@@ -160,7 +172,9 @@ class UR3EDataAnalyzer(Node):
         msg.joint_names = list(self.joint_names)
         msg.positions = [self._joint_kinematics[joint].position for joint in self.joint_names]
         msg.velocities = [self._joint_kinematics[joint].velocity for joint in self.joint_names]
-        msg.accelerations = [self._joint_kinematics[joint].acceleration for joint in self.joint_names]
+        msg.accelerations = [
+            self._joint_kinematics[joint].acceleration for joint in self.joint_names
+        ]
         self._kinematics_pub.publish(msg)
 
     def export_data(self) -> None:
@@ -181,12 +195,18 @@ def main(args: list[str] | None = None) -> None:
 
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         print("\nShutting down data analyzer node...")
-
-    node.export_data()
-    node.destroy_node()
-    rclpy.try_shutdown()
+    except Exception:
+        # Ctrl+C can shut down the context while spin() builds its wait set (RCLError).
+        if rclpy.ok():
+            raise
+        print("\nShutting down data analyzer node...")
+    finally:
+        # Export even if Ctrl+C interrupts spin() in any other way.
+        node.export_data()
+        node.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

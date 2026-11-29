@@ -6,7 +6,8 @@ from pathlib import Path
 
 from analizador_datos_ur3e.models import TrajectoryRecord
 
-# Directory where trajectory CSV files will be exported (ros_workspace/src/analizador_datos_ur3e/data).
+# Directory where trajectory CSV files will be exported
+# (ros_workspace/src/analizador_datos_ur3e/data).
 OUTPUT_DIR: Path = Path(__file__).resolve().parent.parent / "data"
 
 

@@ -1,35 +1,25 @@
 #!/usr/bin/python3
+"""Nodo ROS 2 que mueve el UR3e con MoveIt 2 en trayectorias joint, lineal y circular."""
 
-import copy
+from copy import deepcopy  # Copia profunda: cada waypoint es una Pose independiente
+from math import cos, pi, sin
 import threading
 import time
+from typing import Any
 
-from math import pi, cos, sin
-from typing import List
-from copy import deepcopy #Para copiar objetos complejos sin referencias compartidas
-
-import rclpy
-import rclpy.duration
-import rclpy.time
 from control_msgs.action import GripperCommand
-from geometry_msgs.msg import Pose, PoseStamped
+from geometry_msgs.msg import Pose
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
-from moveit_msgs.msg import (
-    CollisionObject,
-    Constraints,
-    JointConstraint,
-    MoveItErrorCodes,
-    OrientationConstraint,
-    PlanningScene,
-    PositionConstraint,
-    RobotState,
-)
-from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath
+from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes
+from moveit_msgs.srv import GetCartesianPath
+import rclpy
 from rclpy.action import ActionClient
+import rclpy.duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.task import Future
+import rclpy.time
 from sensor_msgs.msg import JointState
-from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
@@ -40,9 +30,44 @@ ARTICULACIONES = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
                   "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
 FACTOR_ESCALA = 0.1  # Velocidad y aceleración máximas (fracción de las máximas del robot)
 
+# Topics: estado articular que publica joint_state_broadcaster y etiqueta de trayectoria
+# que lee el analizador para separar los datos de cada movimiento.
+TOPIC_ESTADO_ARTICULACIONES = "/joint_states"
+TOPIC_TIPO_TRAYECTORIA = "/trajectory_type"
+QOS_PROFUNDIDAD = 10  # Cola KEEP_LAST por defecto en ROS 2
+
+# Sondeo de los futures y de la llegada del primer /joint_states.
+PERIODO_SONDEO_FUTURE_S = 0.01
+PERIODO_SONDEO_ESTADO_S = 0.05
+
+# Planificación con MoveGroup (movimientos joint).
+INTENTOS_PLANIFICACION = 10
+TIEMPO_PLANIFICACION_S = 5.0
+TOLERANCIA_ARTICULAR_RAD = 0.001  # Margen aceptado alrededor de cada ángulo objetivo
+PESO_RESTRICCION = 1.0
+
+# Trayectorias cartesianas (movimientos lineal y circular).
+ESPERA_SERVICIO_S = 5.0
+ESPERA_TF_S = 2.0
+PASO_CARTESIANO_M = 0.005  # Resolución de 5 mm entre puntos interpolados
+UMBRAL_SALTO = 0.0  # 0.0 desactiva la detección de saltos bruscos en el espacio articular
+FRACCION_MINIMA = 0.90  # Porción mínima de la trayectoria que debe poder planificarse
+
+# Secuencia de la práctica (ángulos en radianes, distancias en metros).
+POSICION_INICIAL = [0.0, -pi / 2, 0.0, -pi / 2, 0.0, 0.0]
+OBJETIVO_JOINT = [2.27, -1.12, 1.13, -1.62, -1.55, 0.0]
+DESPLAZAMIENTO_LINEAL_IDA_Y = -0.3
+DESPLAZAMIENTO_LINEAL_VUELTA_Y = 0.35
+RADIO_CIRCULO_GRANDE = 0.1
+RADIO_CIRCULO_PEQUENO = 0.05
+PUNTOS_CIRCULO = 36  # Un waypoint cada 10 grados
+
 
 class PosicionRobot(Node):
+    """Cliente de MoveIt 2 que mueve el UR3e y etiqueta cada trayectoria ejecutada."""
+
     def __init__(self, id_robot: str = "") -> None:
+        """Crea los clientes de MoveIt y espera a conocer el estado de todas las articulaciones."""
         super().__init__("posicion_robot")
         if id_robot:
             self.group_name = f"robot_{id_robot}"
@@ -54,10 +79,12 @@ class PosicionRobot(Node):
             self.efector_final = EFECTOR_FINAL
             self.articulaciones = list(ARTICULACIONES)
             accion_pinza = "rg2_action_server"
-        self._estado_articulaciones = {}
-        
-        self.create_subscription(JointState, "/joint_states", self._cb_joint_states, 10)
-        self.trajectory_type_pub = self.create_publisher(String, "/trajectory_type", 10)
+        self._estado_articulaciones: dict[str, float] = {}
+
+        self.create_subscription(
+            JointState, TOPIC_ESTADO_ARTICULACIONES, self._cb_joint_states, QOS_PROFUNDIDAD)
+        self.trajectory_type_pub = self.create_publisher(
+            String, TOPIC_TIPO_TRAYECTORIA, QOS_PROFUNDIDAD)
 
         self.move_group_client = ActionClient(self, MoveGroup, "move_action")
         self.execute_client = ActionClient(self, ExecuteTrajectory, "execute_trajectory")
@@ -66,33 +93,44 @@ class PosicionRobot(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
-
-        # El siguiente código es para que se ejecute continuamente y no solo imprima una vez la salida y se cierre
+        # El ejecutor gira en un hilo aparte: así los callbacks (joint_states, acciones)
+        # se siguen atendiendo mientras main() espera de forma bloqueante cada movimiento.
         self.ejecutor = MultiThreadedExecutor()
         self.ejecutor.add_node(self)
         threading.Thread(target=self.ejecutor.spin, daemon=True).start()
 
+        # Wait for MoveIt, as the class control_robot.py does: a goal sent before the server
+        # is discovered is lost, and the node then waits forever.
+        self.get_logger().info("Waiting for MoveIt (move_group)...")
+        self.move_group_client.wait_for_server()
+        self.execute_client.wait_for_server()
+
+        # Sin una posición conocida de cada articulación no se puede planificar nada.
         while not all(j in self._estado_articulaciones for j in self.articulaciones):
-                    time.sleep(0.05)
+            time.sleep(PERIODO_SONDEO_ESTADO_S)
 
     @staticmethod
-    def _esperar(future):
+    def _esperar(future: Future) -> Any:
+        """Bloquea hasta que el future termina y devuelve su resultado."""
         while not future.done():
-            time.sleep(0.01)
+            time.sleep(PERIODO_SONDEO_FUTURE_S)
         return future.result()
 
     def _cb_joint_states(self, msg: JointState) -> None:
+        """Guarda la última posición recibida de cada articulación."""
         for nombre, posicion in zip(msg.name, msg.position):
             self._estado_articulaciones[nombre] = posicion
 
-    def articulaciones_actuales(self) -> list:
+    def articulaciones_actuales(self) -> list[float]:
+        """Devuelve la posición actual de las seis articulaciones del brazo, en radianes."""
         return [self._estado_articulaciones[j] for j in self.articulaciones]
 
     def _ir_a(self, restricciones: Constraints, wait: bool) -> bool:
+        """Planifica y ejecuta con MoveGroup; si wait, espera y devuelve si tuvo éxito."""
         goal = MoveGroup.Goal()
         goal.request.group_name = self.group_name
-        goal.request.num_planning_attempts = 10
-        goal.request.allowed_planning_time = 5.0
+        goal.request.num_planning_attempts = INTENTOS_PLANIFICACION
+        goal.request.allowed_planning_time = TIEMPO_PLANIFICACION_S
         goal.request.max_velocity_scaling_factor = FACTOR_ESCALA
         goal.request.max_acceleration_scaling_factor = FACTOR_ESCALA
         goal.request.goal_constraints.append(restricciones)
@@ -100,7 +138,7 @@ class PosicionRobot(Node):
         goal.planning_options.planning_scene_diff.is_diff = True
         goal.planning_options.planning_scene_diff.robot_state.is_diff = True
         goal.planning_options.plan_only = False
-    
+
         goal_handle = self._esperar(self.move_group_client.send_goal_async(goal))
         if not goal_handle.accepted:
             return False
@@ -109,21 +147,24 @@ class PosicionRobot(Node):
         resultado = self._esperar(goal_handle.get_result_async()).result
         return resultado.error_code.val == MoveItErrorCodes.SUCCESS
 
-    #Joint
-    def mover_articulaciones(self, joint_goal: List[float], wait: bool = True) -> bool:
+    def mover_articulaciones(self, joint_goal: list[float], wait: bool = True) -> bool:
+        """Movimiento joint: lleva cada articulación al ángulo indicado (radianes)."""
         restricciones = Constraints()
         for nombre, valor in zip(self.articulaciones, joint_goal):
             restricciones.joint_constraints.append(JointConstraint(
                 joint_name=nombre, position=float(valor),
-                tolerance_above=0.001, tolerance_below=0.001, weight=1.0))
+                tolerance_above=TOLERANCIA_ARTICULAR_RAD,
+                tolerance_below=TOLERANCIA_ARTICULAR_RAD,
+                weight=PESO_RESTRICCION))
         return self._ir_a(restricciones, wait)
 
     def _obtener_pose_actual(self) -> Pose:
+        """Lee de TF la pose actual del efector final respecto al sistema de referencia."""
         transformacion = self.tf_buffer.lookup_transform(
             SISTEMA_REFERENCIA,
             self.efector_final,
             rclpy.time.Time(),
-            timeout=rclpy.duration.Duration(seconds=2.0),
+            timeout=rclpy.duration.Duration(seconds=ESPERA_TF_S),
         )
         pose = Pose()
         pose.position.x = transformacion.transform.translation.x
@@ -132,10 +173,9 @@ class PosicionRobot(Node):
         pose.orientation = transformacion.transform.rotation
         return pose
 
-    #Función para ejecutar una trayectoria cartesiana a partir de una lista de poses
-    def _ejecutar_waypoints_cartesianos(self, waypoints: List[Pose]) -> bool:
+    def _ejecutar_waypoints_cartesianos(self, waypoints: list[Pose]) -> bool:
         """Planifica y ejecuta una trayectoria cartesiana a partir de una lista de poses."""
-        if not self.cartesian_client.wait_for_service(timeout_sec=5.0):
+        if not self.cartesian_client.wait_for_service(timeout_sec=ESPERA_SERVICIO_S):
             self.get_logger().error("Servicio /compute_cartesian_path no disponible.")
             return False
 
@@ -144,12 +184,12 @@ class PosicionRobot(Node):
         peticion.group_name = self.group_name
         peticion.link_name = self.efector_final
         peticion.waypoints = waypoints
-        peticion.max_step = 0.005        # Resolución de 5 mm entre puntos
-        peticion.jump_threshold = 0.0    # Desactiva detección de saltos bruscos
+        peticion.max_step = PASO_CARTESIANO_M
+        peticion.jump_threshold = UMBRAL_SALTO
         peticion.avoid_collisions = True
 
         respuesta = self._esperar(self.cartesian_client.call_async(peticion))
-        if respuesta.fraction < 0.90:
+        if respuesta.fraction < FRACCION_MINIMA:
             self.get_logger().warn(f"Trayectoria incompleta: solo {respuesta.fraction*100:.1f}%")
             return False
 
@@ -162,7 +202,6 @@ class PosicionRobot(Node):
         resultado = self._esperar(goal_handle.get_result_async()).result
         return resultado.error_code.val == MoveItErrorCodes.SUCCESS
 
-    #Movimiento lineal del robot a partir de una lista de poses
     def mover_lineal(self, dx: float, dy: float, dz: float) -> bool:
         """Desplaza el efector final en línea recta según los incrementos (dx, dy, dz)."""
         pose_inicial = self._obtener_pose_actual()
@@ -173,8 +212,8 @@ class PosicionRobot(Node):
 
         return self._ejecutar_waypoints_cartesianos([pose_objetivo])
 
-    #Movmiento circular del robot a partir de una lista de poses
-    def mover_circular(self, radio: float, puntos: int = 36, horario: bool = False) -> bool:
+    def mover_circular(self, radio: float, puntos: int = PUNTOS_CIRCULO,
+                       horario: bool = False) -> bool:
         """Describe una circunferencia completa en el plano XY manteniendo la orientación."""
         pose_inicial = self._obtener_pose_actual()
         # El centro del círculo estará desplazado 'radio' metros en X respecto al punto inicial
@@ -195,39 +234,38 @@ class PosicionRobot(Node):
 
 
 def main(args: list[str] | None = None) -> None:
+    """Ejecuta la secuencia joint, lineal y circular, publicando antes el tipo de cada una."""
     rclpy.init(args=args)
     nodo = PosicionRobot()
 
-    pi_medios = pi / 2
-
     print("Conexión establecida, Ctrl+C para salir")
 
-    #Mover el robot a la posición inicial
+    # Posición de partida, sin etiqueta: en una simulación recién lanzada el robot ya está
+    # ahí y no se mueve; si no lo está, el analizador guarda este tramo como "unknown".
     print("\nMoviendo el robot a la posición inicial:")
-    nodo.mover_articulaciones([0, -pi_medios, 0, -pi_medios, 0, 0])
+    nodo.mover_articulaciones(POSICION_INICIAL)
 
-    #Movimiento joint del robot
+    # Movimiento joint del robot
     print("\nMovimiento joint del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
     nodo.trajectory_type_pub.publish(String(data="joint"))
-    #Grados en radianes
-    nodo.mover_articulaciones([2.27, -1.12, 1.13, -1.62, -1.55, 0.0]) 
+    nodo.mover_articulaciones(OBJETIVO_JOINT)
     print("Posición final:", nodo.articulaciones_actuales())
 
-    #Movimiento lineal del robot (GetCartesianPath)
+    # Movimiento lineal del robot (GetCartesianPath): ida y vuelta en el eje Y
     print("\nMovimiento lineal del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
     nodo.trajectory_type_pub.publish(String(data="linear"))
-    nodo.mover_lineal(0.0, -0.3, 0) #mover el efector final 30 cm en -Y
-    nodo.mover_lineal(0.0, 0.35, 0) #mover el efector final 35 cm en Y
+    nodo.mover_lineal(0.0, DESPLAZAMIENTO_LINEAL_IDA_Y, 0.0)
+    nodo.mover_lineal(0.0, DESPLAZAMIENTO_LINEAL_VUELTA_Y, 0.0)
     print("Posición final:", nodo.articulaciones_actuales())
 
-    #Movimiento circular del robot 
+    # Movimiento circular del robot: un círculo en cada sentido
     print("\nMovimiento circular de la base del robot")
     print("-----Posición inicial:", nodo.articulaciones_actuales())
     nodo.trajectory_type_pub.publish(String(data="circular"))
-    nodo.mover_circular(0.1, 36, False) #Mover el efector final en un círculo de radio 10 cm
-    nodo.mover_circular(0.05, 36, True) #Mover el efector final en un círculo de radio 5 cm al lado contrario
+    nodo.mover_circular(RADIO_CIRCULO_GRANDE, PUNTOS_CIRCULO, horario=False)
+    nodo.mover_circular(RADIO_CIRCULO_PEQUENO, PUNTOS_CIRCULO, horario=True)
     print("Posición final:", nodo.articulaciones_actuales())
 
     nodo.ejecutor.shutdown()
